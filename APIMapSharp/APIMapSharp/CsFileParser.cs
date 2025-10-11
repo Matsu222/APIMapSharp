@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -28,20 +29,16 @@ namespace APIMapSharp
         private const int UNDER_NAMESPACE_BRACE_CNT = 1;
         /// <summary>名前空間の二段下の階層(クラス内や構造体内)となる{}のカウント値</summary>
         private const int UNDER_TYPE_BRACE_CNT = 2;
+        /// <summary>クラス内の列挙型や構造体の階層となる{}のカウント値</summary>
+        private const int UNDER_NEST_MEMBER_BRACE_BNT = 3;
 
-        /// <summary>
-        /// コンストラクタ
-        /// </summary>
-        internal CsFileParser()
-        {
-        }
 
         /// <summary>
         /// 対象のファイルからクラスやメソッドの情報をリストで取得する
         /// </summary>
         /// <param name="filePath">対象のファイルパス</param>
         /// <returns>対象ファイルに含まれる全メソッドやフィールド</returns>
-        internal List<MemberModel> ParseFileToInfoList(string filePath)
+        internal static List<MemberModel> ParseFileToInfoList(string filePath)
         {
             var Members = new List<MemberModel>();
             var CurrentMemberInfo = new MemberModel();
@@ -61,18 +58,26 @@ namespace APIMapSharp
                 switch (BraceCnt)
                 {
                     case OUT_OF_NAMESPACE_BRACE_CNT:
+                        InitTypeInfo(ref CurrentMemberInfo);
+
+                        if (TryParseNamespace(Trimmed, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         break;
                     case UNDER_NAMESPACE_BRACE_CNT:
                         InitTypeInfo(ref CurrentMemberInfo);
-                        InitUnderTypeInfo(ref CurrentMemberInfo);
 
-                        if (TryParseNamespace(Trimmed, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
-                        else if (TryParseTypeDeclaration(Trimmed, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        if (TryParseTypeDeclaration(Trimmed, ref CurrentMemberInfo, insideType: false)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         break;
                     case UNDER_TYPE_BRACE_CNT:
                         InitUnderTypeInfo(ref CurrentMemberInfo);
 
-                        if (TryParseMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        if (TryParseTypeDeclaration(Trimmed, ref CurrentMemberInfo, insideType: true)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        else if (TryParseMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        break;
+                    case UNDER_NEST_MEMBER_BRACE_BNT:
+                        if (CurrentMemberInfo.MemberType == TypeUnderClass.Enum | CurrentMemberInfo.MemberType == TypeUnderClass.Struct)
+                        {
+                            if (TryParseEnumMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        }
                         break;
                     default: break;
                 }
@@ -81,6 +86,24 @@ namespace APIMapSharp
             return Members;
         }
 
+        /// <summary>
+        /// メンバー情報の重複を削除する
+        /// </summary>
+        /// <param name="members">メンバー情報</param>
+        internal static void Duplicate(ref List<MemberModel> members)
+        {
+            var RefIndex = 0;
+            while (RefIndex < members.Count())
+            {
+                var CompIndex = RefIndex + 1;
+                while (CompIndex < members.Count())
+                {
+                    if (members[RefIndex].Equals(members[CompIndex])) members.RemoveAt(CompIndex);
+                    else CompIndex++;
+                }
+                RefIndex++;
+            }
+        }
 
         /// <summary>
         /// 対象の行がxmlコメントの対象であればバッファに追加する
@@ -88,7 +111,7 @@ namespace APIMapSharp
         /// <param name="line">先頭と末尾から空白を削除済みの対象の行</param>
         /// <param name="buf">角のy先バッファ</param>
         /// <returns>xmlコメントの対象行だった場合はtrue</returns>
-        private bool TryParseXmlComment(string line, ref StringBuilder buf)
+        private static bool TryParseXmlComment(string line, ref StringBuilder buf)
         {
             if (line.StartsWith("///"))
             {
@@ -106,7 +129,7 @@ namespace APIMapSharp
         /// </summary>
         /// <param name="line">先頭と末尾から空白を削除済みの対象の行</param>
         /// <returns>コメント行であった場合はtrue</returns>
-        private bool IsLineComment(string line)
+        private static bool IsLineComment(string line)
         {
             return line.StartsWith("//");
         }
@@ -117,7 +140,7 @@ namespace APIMapSharp
         /// <param name="line">対象の文字列</param>
         /// <param name="member">情報格納変数</param>
         /// <returns>名前空間に関する記述の場合true</returns>
-        private bool TryParseNamespace(string line, ref MemberModel member)
+        private static bool TryParseNamespace(string line, ref MemberModel member)
         {
             var regex = new Regex(@"^\s*namespace\s+([a-zA-Z0-9_.]+)");
             var match = regex.Match(line);
@@ -139,8 +162,9 @@ namespace APIMapSharp
         /// </summary>
         /// <param name="line">対象の文字列</param>
         /// <param name="member">メンバー情報</param>
+        /// <param name="insideType">クラスや構造体の内部であればtrue</param>
         /// <returns>クラスや構造体に関する記述であればtrue</returns>
-        private bool TryParseTypeDeclaration(string line, ref MemberModel member)
+        private static bool TryParseTypeDeclaration(string line, ref MemberModel member, bool insideType)
         {
             var regex = BuildTypeRegex();
             var match = regex.Match(line);
@@ -158,16 +182,26 @@ namespace APIMapSharp
                 {
                     case "interface": Type = TypeUnderNamespace.Interface; break;
                     case "class": Type = TypeUnderNamespace.Class; break;
-                    case "struce": Type = TypeUnderNamespace.Struct; break;
+                    case "struct": Type = TypeUnderNamespace.Struct; break;
                     case "enum": Type = TypeUnderNamespace.Enum; break;
                     default: break;
                 }
                 //クラス名
                 var Name = match.Groups[2].Value;
                 //メンバー情報を更新
-                member.TypeAcces = Access;
-                member.Type = Type;
-                member.TypeName = Name;
+                if (insideType)
+                {
+                    member.MemberAcces = Access;
+                    if (Type == TypeUnderNamespace.Struct) member.MemberType = TypeUnderClass.Struct;
+                    else if (Type == TypeUnderNamespace.Enum) member.MemberType = TypeUnderClass.Enum;
+                    member.MemberName = Name;
+                }
+                else
+                {
+                    member.TypeAcces = Access;
+                    member.Type = Type;
+                    member.TypeName = Name;
+                }
 
                 return true;
             }
@@ -181,7 +215,9 @@ namespace APIMapSharp
         /// メソッドやフィールドであればメンバー情報を更新する
         /// </summary>
         /// <param name="line">対象文字列</param>
-        private bool TryParseMember(string line, ref MemberModel member)
+        /// <param name="member">メンバー情報</param>
+        /// <returns>メソッドやフィールドに関する記述であればtrue</returns>
+        private static bool TryParseMember(string line, ref MemberModel member)
         {
             var MethodRegex = BuildMethodRegex();
             var FieldRegex = BuildFieldRegex();
@@ -220,13 +256,37 @@ namespace APIMapSharp
         }
 
         /// <summary>
+        /// 対象の文字列がenumのメンバーに関する記述であれば情報を追加する
+        /// </summary>
+        /// <param name="line">対象文字列</param>
+        /// <param name="member">メンバー情報</param>
+        /// <returns>enumのメンバーに関する記述であればtrue</returns>
+        private static bool TryParseEnumMember(string line, ref MemberModel member)
+        {
+            var Regex = new Regex(@"^\s*([a-zA-Z0-9_]+)\s*(=\s*[^,]+)?\s*,?");
+            var Match = Regex.Match(line);
+
+            if (Match.Success)
+            {
+                var name = Match.Groups[1].Value;
+
+                member.NestMemberName = name;
+                return true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// リストへxmlコメントとともに追加<br/>
         /// xmlコメントの格納バッファは初期化されます
         /// </summary>
         /// <param name="Member">追加するメンバー情報</param>
         /// <param name="MemberList">追加先のリスト</param>
         /// <param name="xmlComment">xmlコメントの格納バッファ</param>
-        private void AddMember(MemberModel Member, ref List<MemberModel> MemberList, ref StringBuilder xmlComment)
+        private static void AddMember(MemberModel Member, ref List<MemberModel> MemberList, ref StringBuilder xmlComment)
         {
             Member.XmlComment = xmlComment.ToString();
             xmlComment.Clear();
@@ -239,7 +299,7 @@ namespace APIMapSharp
         /// <param name="modifiers">修飾子のリスト</param>
         /// <param name="defAccess">変換不可の場合のアクセス修飾子の種類</param>
         /// <returns>アクセス修飾子</returns>
-        private Accesibility ParseAccessEnum(List<string> modifiers, Accesibility defAccess)
+        private static Accesibility ParseAccessEnum(List<string> modifiers, Accesibility defAccess)
         {
             Accesibility Access;
 
@@ -253,33 +313,46 @@ namespace APIMapSharp
         }
 
         /// <summary>
-        /// メンバー情報からクラス等の名前空間の直下の情報を初期化する
+        /// メンバー情報からクラス等の名前空間より階層が下の情報を初期化する
         /// </summary>
         /// <param name="member">メンバー情報</param>
-        private void InitTypeInfo(ref MemberModel member)
+        private static void InitTypeInfo(ref MemberModel member)
         {
             member.Type = TypeUnderNamespace.Unknown;
             member.TypeAcces = Accesibility.Unknown;
             member.TypeName = "";
+
+            InitUnderTypeInfo(ref member);
         }
 
         /// <summary>
-        /// メンバー情報からクラスや構造体に所属している情報(名前空間の二段下の階層)を初期化する
+        /// メンバー情報からクラスや構造体等の名前空間より2階層以下の情報を初期化する
         /// </summary>
         /// <param name="member">メンバー情報</param>
-        private void InitUnderTypeInfo(ref MemberModel member)
+        private static void InitUnderTypeInfo(ref MemberModel member)
         {
             member.MemberType = TypeUnderClass.Unknown;
             member.TypeAcces = Accesibility.Unknown;
             member.MemberName = "";
             member.RetType = "";
+
+            InitNestMember(ref member);
+        }
+
+        /// <summary>
+        /// メンバー情報からネスト情報を初期化する
+        /// </summary>
+        /// <param name="member">メンバー情報</param>
+        private static void InitNestMember(ref MemberModel member)
+        {
+            member.NestMemberName = "";
         }
 
         /// <summary>
         /// クラスや構造体用の正規表現インスタンスを作成
         /// </summary>
         /// <returns>正規表現インスタンス</returns>
-        private Regex BuildTypeRegex()
+        private static Regex BuildTypeRegex()
         {
             // 全修飾子を1つにまとめる
             var allModifiersPattern = @"(?:(?<modifier>public|protected|internal|private|static|readonly|sealed|virtual|abstract|async|extern|partial)\s+)*";
@@ -296,7 +369,7 @@ namespace APIMapSharp
         /// メソッド用の正規表現インスタンスを作成
         /// </summary>
         /// <returns>正規表現インスタンス</returns>
-        private Regex BuildMethodRegex()
+        private static Regex BuildMethodRegex()
         {
             var modifiersPattern = @"(?:(?<modifier>public|protected|internal|private|static|sealed|virtual|override|abstract|async|extern)\s+)*";
             var typePattern = @"(?<type>[a-zA-Z0-9_<>,\[\]\s]+)\s+";
@@ -312,7 +385,7 @@ namespace APIMapSharp
         /// フィールド変数用の正規表現インスタンスを作成
         /// </summary>
         /// <returns>正規表現インスタンス</returns>
-        private Regex BuildFieldRegex()
+        private static Regex BuildFieldRegex()
         {
             var modifiersPattern = @"(?:(?<modifier>public|protected|internal|private|static|sealed|virtual|override|abstract|async|extern|readonly|const)\s+)*";
             var typePattern = @"(?<type>[a-zA-Z0-9_<>,\[\]\s]+)\s+";

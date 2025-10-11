@@ -61,15 +61,15 @@ namespace APIMapSharp
         /// <summary>クラス</summary>
         [Description("class")]
         Class,
-        /// <summary>構造体</summary>
-        [Description("struct")]
-        Struct,
-        /// <summary>列挙型</summary>
-        [Description("enum")]
-        Enum,
         /// <summary>インターフェンス</summary>
         [Description("interface")]
         Interface,
+        /// <summary>列挙型</summary>
+        [Description("enum")]
+        Enum,
+        /// <summary>構造体</summary>
+        [Description("struct")]
+        Struct,
         /// <summary>未定義</summary>
         [Description("unknown")]
         Unknown

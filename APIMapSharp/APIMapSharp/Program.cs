@@ -19,9 +19,26 @@ namespace APIMapSharp
             var ParseMembers = new List<MemberModel>();
             foreach (var file in files)
             {
-                var Parser = new CsFileParser();
-                ParseMembers.AddRange(Parser.ParseFileToInfoList(file));
+                ParseMembers.AddRange(CsFileParser.ParseFileToInfoList(file));
             }
+
+            CsFileParser.Duplicate(ref ParseMembers);
+
+            foreach (var member in ParseMembers)
+            {
+                Console.Write(member.NameSpace);
+                Console.Write("_");
+                Console.Write(member.Type.ToString());
+                Console.Write("_");
+                Console.Write(member.TypeName);
+                Console.Write("_");
+                Console.Write(member.MemberName);
+                Console.Write("_");
+                Console.Write(member.NestMemberName);
+                Console.WriteLine();
+            }
+
+            MarkdownMaker.Output(ParseMembers, OutputDir + @"\Overall");
         }
     }
 }

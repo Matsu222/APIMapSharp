@@ -46,6 +46,7 @@
     <Compile Include="CsFileParser.cs" />
     <Compile Include="DefEnumStruct.cs" />
     <Compile Include="Extensions.cs" />
+    <Compile Include="MarkdownMaker.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
