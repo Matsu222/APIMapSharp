@@ -1,9 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.ComponentModel;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace APIMapSharp
 {
@@ -24,7 +20,11 @@ namespace APIMapSharp
         internal Accesibility MemberAcces;
         /// <summary>メンバー名称</summary>
         internal string MemberName;
-        /// <summary>ネストされたメンバー名称(クラス内の列挙型や構造体の内部)</summary>
+        /// <summary>ネストされたメンバー(クラス内の列挙型や構造体の内部)の要素種類</summary>
+        internal TypeUnderClass NestMemberType;
+        /// <summary>ネストされたメンバー(クラス内の列挙型や構造体の内部)のアクセス修飾子</summary>
+        internal Accesibility NestMemberAcces;
+        /// <summary>ネストされたメンバー(クラス内の列挙型や構造体の内部)の名称</summary>
         internal string NestMemberName;
         /// <summary>フィールド変数やメソッド戻り値の型名</summary>
         internal string RetType;

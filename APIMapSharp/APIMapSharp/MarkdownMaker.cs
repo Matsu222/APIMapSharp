@@ -1,15 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Configuration;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace APIMapSharp
 {
@@ -115,8 +109,8 @@ namespace APIMapSharp
                             OutList.Add(members[Trg]);
                             if (WriteType == TypeUnderNamespace.Enum | WriteType == TypeUnderNamespace.Struct)
                             {
-                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
                                 Sb.AppendLine($"- {members[Trg].TypeName}");
+                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
                                 OutList.AddRange(AppendNestMember(members[Trg], ref members, ref Sb, insideClass: false));
                             }
                             else
@@ -167,8 +161,8 @@ namespace APIMapSharp
 
                             if (WriteType == TypeUnderClass.Struct | WriteType == TypeUnderClass.Enum)
                             {
-                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
                                 Sb.AppendLine($"### {Extensions.ToDescriptionString(members[Trg].MemberAcces)} {members[Trg].RetType} {members[Trg].MemberName}");
+                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment + "\n"));
                                 OutList.AddRange(AppendNestMember(members[Trg], ref members, ref Sb, insideClass: true));
                             }
                             else
@@ -205,8 +199,10 @@ namespace APIMapSharp
         private static List<MemberModel> AppendNestMember(MemberModel parentMember, ref List<MemberModel> members, ref StringBuilder sb, bool insideClass)
         {
             var appendList = new List<MemberModel>();
+            sb.AppendLine(">Member\n>---");
             var Trg = 0;
             var ParInfo = parentMember.NameSpace + "_" + parentMember.TypeName;
+            var IsStruct = insideClass ? parentMember.MemberType == TypeUnderClass.Struct : parentMember.Type == TypeUnderNamespace.Struct;
             if (insideClass) ParInfo += "_" + parentMember.MemberName;
             while (Trg < members.Count())
             {
@@ -214,11 +210,19 @@ namespace APIMapSharp
                 if (insideClass) TrgInfo += "_" + members[Trg].MemberName;
 
                 var Name = insideClass ? members[Trg].NestMemberName : members[Trg].MemberName;
-                var HeadTab = insideClass ? "" : "\t";
                 if (ParInfo == TrgInfo & Name != "")
                 {
-                    sb.AppendLine($"{HeadTab}- {Name}");
-                    sb.AppendLine($"{HeadTab}{XmlParser.ToMarkdown(members[Trg].XmlComment)}");
+                    if (IsStruct)
+                    {
+                        if (insideClass) sb.AppendLine($">>- {Extensions.ToDescriptionString(members[Trg].NestMemberAcces)} {members[Trg].RetType} {members[Trg].NestMemberName}");
+                        else sb.AppendLine($">>- {Extensions.ToDescriptionString(members[Trg].MemberAcces)} {members[Trg].RetType} {members[Trg].MemberName}");
+                    }
+                    else
+                    {
+                        sb.AppendLine($">>- {Name}");
+                    }
+                    sb.AppendLine($">>{XmlParser.ToMarkdown(members[Trg].XmlComment)}");
+                    sb.AppendLine(">>---");
                     appendList.Add(members[Trg]);
                     members.RemoveAt(Trg);
                 }

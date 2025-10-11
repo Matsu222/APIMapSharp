@@ -1,20 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Runtime.Remoting.Metadata.W3cXsd2001;
-using System.Security.Policy;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using System.Xml.Linq;
-using System.Xml.Serialization.Configuration;
 
 namespace APIMapSharp
 {
@@ -71,7 +60,7 @@ namespace APIMapSharp
                         InitUnderTypeInfo(ref CurrentMemberInfo);
 
                         if (TryParseTypeDeclaration(Trimmed, ref CurrentMemberInfo, insideType: true)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
-                        else if (TryParseMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        else if (TryParseMember(Line, ref CurrentMemberInfo, insideClass: false)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         else if (TryParseEnumMember(Line, ref CurrentMemberInfo, insideClass: false)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         break;
                     case UNDER_NEST_MEMBER_BRACE_BNT:
@@ -81,7 +70,7 @@ namespace APIMapSharp
                         }
                         else if (CurrentMemberInfo.MemberType == TypeUnderClass.Struct)
                         {
-                            if (TryParseMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                            if (TryParseMember(Line, ref CurrentMemberInfo, insideClass: true)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         }
                         break;
                     default: break;
@@ -107,6 +96,23 @@ namespace APIMapSharp
                     else CompIndex++;
                 }
                 RefIndex++;
+            }
+        }
+
+        /// <summary>
+        /// アクセス修飾子がprivateとinternal
+        /// </summary>
+        /// <param name="members">メンバー情報</param>
+        internal static void RemovePrivateAndInternal(ref List<MemberModel> members)
+        {
+            var i = 0;
+            var Accees = new Accesibility[3] { Accesibility.Internal, Accesibility.Private, Accesibility.ProtectedInternal };
+            while (i < members.Count())
+            {
+                if (Accees.Contains(members[i].TypeAcces)) members.RemoveAt(i);
+                else if (Accees.Contains(members[i].MemberAcces)) members.RemoveAt(i);
+                else if (Accees.Contains(members[i].NestMemberAcces)) members.RemoveAt(i);
+                else i++;
             }
         }
 
@@ -221,8 +227,9 @@ namespace APIMapSharp
         /// </summary>
         /// <param name="line">対象文字列</param>
         /// <param name="member">メンバー情報</param>
+        /// <param name="insideClass">クラス内の処理であればtrue</param>
         /// <returns>メソッドやフィールドに関する記述であればtrue</returns>
-        private static bool TryParseMember(string line, ref MemberModel member)
+        private static bool TryParseMember(string line, ref MemberModel member, bool insideClass)
         {
             var MethodRegex = BuildMethodRegex();
             var FieldRegex = BuildFieldRegex();
@@ -250,9 +257,18 @@ namespace APIMapSharp
                 var ParameterList = Match.Groups["params"].Value.Trim();
 
                 //メンバー情報を更新
-                member.MemberType = IsMethod ? TypeUnderClass.Method : TypeUnderClass.Field;
-                member.MemberAcces = Access;
-                member.MemberName = IsMethod ? $"{Name}({ParameterList})" : Name;
+                if (insideClass)
+                {
+                    member.NestMemberType = IsMethod ? TypeUnderClass.Method : TypeUnderClass.Field;
+                    member.NestMemberAcces = Access;
+                    member.NestMemberName = Name;
+                }
+                else
+                {
+                    member.MemberType = IsMethod ? TypeUnderClass.Method : TypeUnderClass.Field;
+                    member.MemberAcces = Access;
+                    member.MemberName = IsMethod ? $"{Name}({ParameterList})" : Name;
+                }
                 member.RetType = RetType;
 
                 return true;
@@ -265,6 +281,7 @@ namespace APIMapSharp
         /// </summary>
         /// <param name="line">対象文字列</param>
         /// <param name="member">メンバー情報</param>
+        /// <param name="insideClass">クラス内の処理の場合はtrue</param>
         /// <returns>enumのメンバーに関する記述であればtrue</returns>
         private static bool TryParseEnumMember(string line, ref MemberModel member, bool insideClass)
         {

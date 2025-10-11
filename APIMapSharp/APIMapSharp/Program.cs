@@ -37,6 +37,8 @@ namespace APIMapSharp
             }
 
             MarkdownMaker.Output(ParseMembers, OutputDir + @"\Overall");
+            CsFileParser.RemovePrivateAndInternal(ref ParseMembers);
+            MarkdownMaker.Output(ParseMembers, OutputDir + @"\ApiDoc");
         }
     }
 }

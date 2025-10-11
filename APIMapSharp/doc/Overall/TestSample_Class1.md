@@ -3,7 +3,6 @@
 - [field](#field)
   - [public double a](#public-double-a)
   - [public double b](#public-double-b)
-  - [public double a](#public-double-a)
 - [method](#method)
   - [public bool Method1(double a, double b)](#public-bool-method1double-a-double-b)
   - [public string Method2()](#public-string-method2)
@@ -26,9 +25,6 @@
 
 ### public double b
 >公開フィールド2
-
-### public double a
->構造体メンバー1
 
 ## method
 ### public bool Method1(double a, double b)
@@ -53,17 +49,27 @@
 >**Returns:** 戻り値
 
 ## enum
->Test用enum(クラス内)
-
 ### public  Test
-- enum1
->1つ目(クラス内)
-- enum2
->2つ目(クラス内)
+>Test用enum(クラス内)
+>Member
+>---
+>>- enum1
+>>>1つ目(クラス内)
+>>---
+>>- enum2
+>>>2つ目(クラス内)
+>>---
 ## struct
->テスト用構造体
-
 ### public  TestStr
+>テスト用構造体
+>Member
+>---
+>>- public double a
+>>>構造体メンバー1
+>>---
+>>- public string s
+>>>構造体メンバー2
+>>---
 ---
 
 ---
