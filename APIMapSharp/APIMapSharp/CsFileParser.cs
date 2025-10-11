@@ -72,11 +72,16 @@ namespace APIMapSharp
 
                         if (TryParseTypeDeclaration(Trimmed, ref CurrentMemberInfo, insideType: true)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         else if (TryParseMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        else if (TryParseEnumMember(Line, ref CurrentMemberInfo, insideClass: false)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         break;
                     case UNDER_NEST_MEMBER_BRACE_BNT:
-                        if (CurrentMemberInfo.MemberType == TypeUnderClass.Enum | CurrentMemberInfo.MemberType == TypeUnderClass.Struct)
+                        if (CurrentMemberInfo.MemberType == TypeUnderClass.Enum)
                         {
-                            if (TryParseEnumMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                            if (TryParseEnumMember(Line, ref CurrentMemberInfo, insideClass: true)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
+                        }
+                        else if (CurrentMemberInfo.MemberType == TypeUnderClass.Struct)
+                        {
+                            if (TryParseMember(Line, ref CurrentMemberInfo)) AddMember(CurrentMemberInfo, ref Members, ref XmlComment);
                         }
                         break;
                     default: break;
@@ -261,7 +266,7 @@ namespace APIMapSharp
         /// <param name="line">対象文字列</param>
         /// <param name="member">メンバー情報</param>
         /// <returns>enumのメンバーに関する記述であればtrue</returns>
-        private static bool TryParseEnumMember(string line, ref MemberModel member)
+        private static bool TryParseEnumMember(string line, ref MemberModel member, bool insideClass)
         {
             var Regex = new Regex(@"^\s*([a-zA-Z0-9_]+)\s*(=\s*[^,]+)?\s*,?");
             var Match = Regex.Match(line);
@@ -270,7 +275,8 @@ namespace APIMapSharp
             {
                 var name = Match.Groups[1].Value;
 
-                member.NestMemberName = name;
+                if (insideClass) member.NestMemberName = name;
+                else member.MemberName = name;
                 return true;
             }
             else

@@ -1,8 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Configuration;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -24,8 +27,9 @@ namespace APIMapSharp
         {
             var Trg = new List<MemberModel>(members);
             PrepareOutputDirectory(outputDir);
-            var NsList = WriteNamespaceList(ref Trg, outputDir);
-            WriteNamespaceInfo(NsList, ref Trg, outputDir);
+            var OutNsList = WriteNamespaceList(ref Trg, outputDir);
+            var OutTypeList = WriteNamespaceInfo(OutNsList, ref Trg, outputDir);
+            var OutMemberList = WriteTypeInfo(OutTypeList, ref Trg, outputDir);
 
             Console.WriteLine("Markdown files have been generated.");
         }
@@ -51,24 +55,24 @@ namespace APIMapSharp
 
         /// <summary>
         /// 名前空間をリストアップしたマークダウンファイルを作る<br/>
-        /// マークダウンに出力された情報はメンバー情報から削除されます
+        /// 出力された情報はメンバー情報から削除されます
         /// </summary>
         /// <param name="members">メンバー情報</param>
         /// <param name="outputDir">出力先のフォルダ</param>
         /// <returns>出力した名前空間名のリスト</returns>
-        private static List<string> WriteNamespaceList(ref List<MemberModel> members, string outputDir)
+        private static List<MemberModel> WriteNamespaceList(ref List<MemberModel> members, string outputDir)
         {
             var Sb = new StringBuilder();
-            var WriteNS = new List<string>();
+            var OutList = new List<MemberModel>();
 
             Sb.AppendLine("# Namespaces\n");
             var i = 0;
             while (i < members.Count())
             {
-                if (members[i].Type == TypeUnderNamespace.Unknown)
+                if (members[i].TypeName == "")
                 {
                     Sb.AppendLine($"- [{members[i].NameSpace}](./{members[i].NameSpace}.md)");
-                    WriteNS.Add(members[i].NameSpace);
+                    OutList.Add(members[i]);
                     members.RemoveAt(i);
                 }
                 else
@@ -77,21 +81,24 @@ namespace APIMapSharp
                 }
             }
             WriteMarkdownWithToc(Path.Combine(outputDir, "Namespaces.md"), Sb);
-            return WriteNS;
+            return OutList;
         }
 
         /// <summary>
         /// 対象のフォルダに名前空間の情報についてマークダウンファイルを作成<br/>
-        /// 出力済みのものについてはメンバー情報から削除されます
+        /// 出力された情報はメンバー情報から削除されます
         /// </summary>
-        /// <param name="nsList">対象の名前空間名</param>
+        /// <param name="outNs">対象の名前空間名</param>
         /// <param name="members">メンバー情報</param>
         /// <param name="outputDir">出力先のフォルダ</param>
-        private static void WriteNamespaceInfo(List<string> nsList, ref List<MemberModel> members, string outputDir)
+        /// <returns>出力したクラスや構造体のリスト</returns>
+        private static List<MemberModel> WriteNamespaceInfo(List<MemberModel> outNs, ref List<MemberModel> members, string outputDir)
         {
-            foreach (var NS in nsList)
+            var OutList = new List<MemberModel>();
+            foreach (var NS in outNs.Select(x => x.NameSpace))
             {
                 var Sb = new StringBuilder();
+
                 AppendBackLink(ref Sb, "Namespaces");
                 Sb.AppendLine($"# Namespace: {NS}\n");
 
@@ -102,10 +109,21 @@ namespace APIMapSharp
                     var Trg = 0;
                     while (Trg < members.Count())
                     {
-                        if (members[Trg].NameSpace == NS & members[Trg].MemberType == TypeUnderClass.Unknown & members[Trg].Type == WriteType)
+                        if (members[Trg].NameSpace == NS & members[Trg].MemberName == "" & members[Trg].Type == WriteType)
                         {
                             if (FirstAdd) Sb.AppendLine($"## {Extensions.ToDescriptionString(WriteType)}");
-                            Sb.AppendLine($"- [{members[Trg].TypeName}](./{NS}_{members[Trg].TypeName})");
+                            OutList.Add(members[Trg]);
+                            if (WriteType == TypeUnderNamespace.Enum | WriteType == TypeUnderNamespace.Struct)
+                            {
+                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
+                                Sb.AppendLine($"- {members[Trg].TypeName}");
+                                OutList.AddRange(AppendNestMember(members[Trg], ref members, ref Sb, insideClass: false));
+                            }
+                            else
+                            {
+                                Sb.AppendLine($"- [{members[Trg].TypeName}](./{NS}_{members[Trg].TypeName}.md)");
+                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
+                            }
                             members.RemoveAt(Trg);
                             FirstAdd = false;
                         }
@@ -118,6 +136,99 @@ namespace APIMapSharp
                 AppendBackLink(ref Sb, "Namespaces");
                 WriteMarkdownWithToc(Path.Combine(outputDir, $"{NS}.md"), Sb);
             }
+            return OutList;
+        }
+
+        /// <summary>
+        /// 対象のフォルダにクラスや構造体の情報についてマークダウンファイルを作成<br/>
+        /// 出力された情報はメンバー情報から削除されます
+        /// </summary>
+        /// <param name="outType">対象のクラスや構造体情報</param>
+        /// <param name="members">メンバー情報</param>
+        /// <param name="outputDir">出力先のフォルダ</param>
+        /// <returns>出力した情報のリスト</returns>
+        private static List<MemberModel> WriteTypeInfo(List<MemberModel> outType, ref List<MemberModel> members, string outputDir)
+        {
+            var OutList = new List<MemberModel>();
+            foreach (var NsType in outType)
+            {
+                var Sb = new StringBuilder();
+                AppendBackLink(ref Sb, NsType.NameSpace);
+                foreach (TypeUnderClass WriteType in Enum.GetValues(typeof(TypeUnderClass)))
+                {
+                    var FirstAdd = true;
+                    var Trg = 0;
+                    while (Trg < members.Count())
+                    {
+                        if (members[Trg].MemberType == WriteType & members[Trg].NameSpace == NsType.NameSpace & members[Trg].TypeName == NsType.TypeName & members[Trg].NestMemberName == "")
+                        {
+                            if (FirstAdd) Sb.AppendLine($"## {Extensions.ToDescriptionString(WriteType)}");
+                            OutList.Add(members[Trg]);
+
+                            if (WriteType == TypeUnderClass.Struct | WriteType == TypeUnderClass.Enum)
+                            {
+                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
+                                Sb.AppendLine($"### {Extensions.ToDescriptionString(members[Trg].MemberAcces)} {members[Trg].RetType} {members[Trg].MemberName}");
+                                OutList.AddRange(AppendNestMember(members[Trg], ref members, ref Sb, insideClass: true));
+                            }
+                            else
+                            {
+                                Sb.AppendLine($"### {Extensions.ToDescriptionString(members[Trg].MemberAcces)} {members[Trg].RetType} {members[Trg].MemberName}");
+                                Sb.AppendLine(XmlParser.ToMarkdown(members[Trg].XmlComment) + "\n");
+                            }
+
+                            members.RemoveAt(Trg);
+                            FirstAdd = false;
+                        }
+                        else
+                        {
+                            Trg++;
+                        }
+
+                    }
+                }
+                AppendBackLink(ref Sb, NsType.NameSpace);
+                WriteMarkdownWithToc(Path.Combine(outputDir, $"{NsType.NameSpace}_{NsType.TypeName}.md"), Sb);
+            }
+            return OutList;
+        }
+
+        /// <summary>
+        /// 列挙型や構造体のように紐づく要素があるものについてマークダウン文字列で追記する<br/>
+        /// 追記された情報はメンバー情報から削除されます
+        /// </summary>
+        /// <param name="parentMember">親メンバー</param>
+        /// <param name="members">メンバー情報</param>
+        /// <param name="sb">付与対象のマークダウン文字列</param>
+        /// <param name="insideClass">クラス内の処理の場合はtrue</param>
+        /// <returns>追記されたメンバー情報</returns>
+        private static List<MemberModel> AppendNestMember(MemberModel parentMember, ref List<MemberModel> members, ref StringBuilder sb, bool insideClass)
+        {
+            var appendList = new List<MemberModel>();
+            var Trg = 0;
+            var ParInfo = parentMember.NameSpace + "_" + parentMember.TypeName;
+            if (insideClass) ParInfo += "_" + parentMember.MemberName;
+            while (Trg < members.Count())
+            {
+                var TrgInfo = members[Trg].NameSpace + "_" + members[Trg].TypeName;
+                if (insideClass) TrgInfo += "_" + members[Trg].MemberName;
+
+                var Name = insideClass ? members[Trg].NestMemberName : members[Trg].MemberName;
+                var HeadTab = insideClass ? "" : "\t";
+                if (ParInfo == TrgInfo & Name != "")
+                {
+                    sb.AppendLine($"{HeadTab}- {Name}");
+                    sb.AppendLine($"{HeadTab}{XmlParser.ToMarkdown(members[Trg].XmlComment)}");
+                    appendList.Add(members[Trg]);
+                    members.RemoveAt(Trg);
+                }
+                else
+                {
+                    Trg++;
+                }
+            }
+
+            return appendList;
         }
 
         /// <summary>

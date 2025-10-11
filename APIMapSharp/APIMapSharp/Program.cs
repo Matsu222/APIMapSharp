@@ -28,8 +28,6 @@ namespace APIMapSharp
             {
                 Console.Write(member.NameSpace);
                 Console.Write("_");
-                Console.Write(member.Type.ToString());
-                Console.Write("_");
                 Console.Write(member.TypeName);
                 Console.Write("_");
                 Console.Write(member.MemberName);

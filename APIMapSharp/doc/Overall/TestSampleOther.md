@@ -12,8 +12,12 @@
 # Namespace: TestSampleOther
 
 ## class
-- [Class3](./TestSampleOther_Class3)
-- [Class5](./TestSampleOther_Class5)
+- [Class3](./TestSampleOther_Class3.md)
+>テスト用クラス3
+
+- [Class5](./TestSampleOther_Class5.md)
+>テスト用クラス5
+
 ---
 
 ---
